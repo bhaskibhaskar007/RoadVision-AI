@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.database import Base
@@ -161,4 +161,27 @@ class Detection(Base):
 
     inspection: Mapped["Inspection"] = relationship(
         back_populates="detections"
+    )
+
+
+class StoredFile(Base):
+    __tablename__ = "stored_files"
+
+    name: Mapped[str] = mapped_column(
+        String(255),
+        primary_key=True,
+    )
+
+    content_type: Mapped[str] = mapped_column(
+        String(100),
+        default="image/jpeg",
+    )
+
+    data: Mapped[bytes] = mapped_column(
+        LargeBinary,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
     )

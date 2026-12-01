@@ -12,12 +12,12 @@ from fastapi import (
     HTTPException,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database.database import get_db
-from app.models.entities import User, Inspection, Detection
+from app.models.entities import User, Inspection, Detection, StoredFile
 from app.schemas.common import Credentials, Token
 from app.services.detector import (
     RoadDamageDetector,
@@ -281,6 +281,7 @@ async def image_detection(
         ),
         cv2.IMREAD_COLOR,
     )
+    del payload
 
     if image is None:
 
@@ -291,6 +292,20 @@ async def image_detection(
         raise HTTPException(
             status_code=422,
             detail="Could not read this image",
+        )
+
+    # Cap huge camera photos to <= 1600px on the longest side to keep RAM
+    # comfortably under 512 MB (YOLO input is 416x416).
+    max_dim = max(image.shape[:2])
+    if max_dim > 1600:
+        scale = 1600.0 / max_dim
+        image = cv2.resize(
+            image,
+            (
+                max(1, int(round(image.shape[1] * scale))),
+                max(1, int(round(image.shape[0] * scale))),
+            ),
+            interpolation=cv2.INTER_AREA,
         )
 
     # --------------------------------------------------------
@@ -324,8 +339,18 @@ async def image_detection(
             detail="Could not create result image",
         )
 
+    annotated_bytes = encoded.tobytes()
+
     output.write_bytes(
-        encoded.tobytes()
+        annotated_bytes
+    )
+
+    db.merge(
+        StoredFile(
+            name=output.name,
+            content_type="image/jpeg",
+            data=annotated_bytes,
+        )
     )
 
     # --------------------------------------------------------
@@ -476,20 +501,8 @@ async def video_detection(
             detail="Use MP4, AVI, MOV, or MKV video files",
         )
 
-    payload = await file.read()
-
-    if len(payload) > (
-        settings.max_upload_size_mb *
-        1024 *
-        1024
-    ):
-        raise HTTPException(
-            status_code=413,
-            detail="Upload exceeds configured size limit",
-        )
-
     # --------------------------------------------------------
-    # Save video
+    # Stream video to disk to keep peak RAM low
     # --------------------------------------------------------
 
     suffix = Path(
@@ -503,7 +516,22 @@ async def video_detection(
         f"{stem}{suffix}"
     )
 
-    source.write_bytes(payload)
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    written = 0
+    with source.open("wb") as buffer:
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > max_bytes:
+                buffer.close()
+                source.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=413,
+                    detail="Upload exceeds configured size limit",
+                )
+            buffer.write(chunk)
 
     # --------------------------------------------------------
     # Open video
@@ -865,6 +893,15 @@ def report(
                 result_image = str(candidate)
             else:
                 fallback_result = settings.results_dir / candidate.name
+                if not fallback_result.exists():
+                    stored = (
+                        db.query(StoredFile)
+                        .filter_by(name=candidate.name)
+                        .first()
+                    )
+                    if stored:
+                        settings.results_dir.mkdir(parents=True, exist_ok=True)
+                        fallback_result.write_bytes(stored.data)
                 if fallback_result.exists():
                     result_image = str(fallback_result)
 
@@ -1010,17 +1047,28 @@ def statistics(
 )
 def result_file(
     name: str,
+    db: Session = Depends(get_db),
 ):
+    safe_name = Path(name).name
+    path = settings.results_dir / safe_name
 
-    path = (
-        settings.results_dir /
-        Path(name).name
+    if path.exists():
+        return FileResponse(path)
+
+    stored = (
+        db.query(StoredFile)
+        .filter_by(name=safe_name)
+        .first()
     )
-
-    if not path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="Result not found",
+    if stored:
+        settings.results_dir.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(stored.data)
+        return Response(
+            content=stored.data,
+            media_type=stored.content_type,
         )
 
-    return FileResponse(path)
+    raise HTTPException(
+        status_code=404,
+        detail="Result not found",
+    )

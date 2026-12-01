@@ -133,10 +133,18 @@ def test_full_api_flow_and_onnx_inference(client, tmp_path):
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content[:4] == b"%PDF"
 
-    # Simulate ephemeral disk eviction of cached PDF and verify automatic regeneration
+    # Simulate ephemeral disk eviction of BOTH cached PDF and annotated image
     pdf_files = list((tmp_path / "storage" / "reports").glob("*.pdf"))
     assert len(pdf_files) == 1
     pdf_files[0].unlink()
+
+    result_files = list((tmp_path / "storage" / "results").glob("*.jpg"))
+    assert len(result_files) == 1
+    result_files[0].unlink()
+
+    media_restored = client.get(result["result_url"])
+    assert media_restored.status_code == 200
+    assert media_restored.headers["content-type"].startswith("image/")
 
     pdf_regen = client.get(f"/api/reports/{result['id']}", headers=headers)
     assert pdf_regen.status_code == 200

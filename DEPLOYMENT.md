@@ -6,7 +6,7 @@ RoadVision AI uses a split production architecture:
 
 - **Frontend (Vercel):** React 18 + Vite 5 SPA served from `frontend/dist/` via Vercel's global CDN with SPA rewrites (`vercel.json` / `frontend/vercel.json`).
 - **Backend (Render or Railway):** Dockerized FastAPI + ONNX Runtime (`onnxruntime`) + OpenCV + ReportLab service (`docker/Dockerfile`), keeping `RoadDamageDetector` loaded once in memory as a singleton (`backend/models/best.onnx`, 10.5 MB, YOLO11n `416x416` with classes `Pothole`, `Crack`, `Manhole`).
-- **Database & Storage:** Managed PostgreSQL (`DATABASE_URL`) and a Persistent Disk/Volume mounted at `/data` (`STORAGE_DIR=/data`) for `uploads/`, `results/`, and `reports/`.
+- **Database & Storage:** Managed PostgreSQL (`DATABASE_URL`). Annotated inspection images are persisted both on local disk and in PostgreSQL (`stored_files`), and PDF reports are regenerated automatically on demand if evicted on ephemeral free-tier restarts. For video persistence across restarts on paid tiers, mount a Persistent Disk at `/data` (`STORAGE_DIR=/data`).
 
 ### Why the FastAPI AI Backend Is Hosted on Render/Railway Instead of Vercel
 
@@ -49,10 +49,10 @@ RoadVision AI uses a split production architecture:
 
 1. Push the repository to GitHub.
 2. In Render Dashboard, select **New → Blueprint** and connect your `RoadVision-AI` repository.
-3. Render reads [`render.yaml`](./render.yaml) to provision:
-   - PostgreSQL database (`roadvision-db`)
-   - Docker web service (`roadvision-ai-api`) with `healthCheckPath: /api/health` and a 5 GB persistent disk mounted at `/data`.
-4. After deploying your Vercel frontend, set `CORS_ORIGINS` on the Render service to your exact Vercel URL (e.g. `https://your-app.vercel.app`).
+3. Render reads [`render.yaml`](./render.yaml) to provision (Free tier, `$0/mo`):
+   - PostgreSQL database (`roadvision-db`, `plan: free`)
+   - Docker web service (`roadvision-ai-api`, `plan: free`) with `healthCheckPath: /api/health` and `CORS_ORIGINS` pre-configured for Vercel.
+4. Once deployed, verify `GET https://<your-render-service>.onrender.com/api/health`, then set `VITE_API_URL=https://<your-render-service>.onrender.com/api` in Vercel and redeploy the frontend.
 
 ### Option B: Railway (Docker via `railway.json`)
 
