@@ -29,7 +29,7 @@ class Settings(BaseSettings):
         "http://localhost:5173,"
         "http://127.0.0.1:5173"
     )
-    cors_origin_regex: str = ""
+    cors_origin_regex: str = r"^https://roadvision(-[a-z0-9-]+)*\.vercel\.app$"
 
     demo_mode: bool = False
 

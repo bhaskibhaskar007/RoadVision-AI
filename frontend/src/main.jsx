@@ -34,7 +34,7 @@ import {
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-import api, { getMediaUrl } from './services/api';
+import api, { getErrorMessage, getMediaUrl } from './services/api';
 import './style.css';
 
 
@@ -121,19 +121,23 @@ function Auth({ onLogin }) {
   const [error, setError] =
     useState('');
 
+  const [submitting, setSubmitting] =
+    useState(false);
+
 
   const submit = async (e) => {
 
     e.preventDefault();
 
     setError('');
+    setSubmitting(true);
 
     try {
 
       const r = await api.post(
         `/auth/${register ? 'register' : 'login'}`,
         {
-          email,
+          email: email.trim(),
           password
         }
       );
@@ -147,12 +151,20 @@ function Auth({ onLogin }) {
 
       onLogin();
 
-    } catch (e) {
+    } catch (err) {
 
       setError(
-        e.response?.data?.detail ||
-        'Unable to sign in'
+        getErrorMessage(
+          err,
+          register
+            ? 'Unable to create account'
+            : 'Unable to sign in'
+        )
       );
+
+    } finally {
+
+      setSubmitting(false);
 
     }
 
@@ -230,19 +242,23 @@ function Auth({ onLogin }) {
         )}
 
 
-        <button type="submit">
+        <button
+          type="submit"
+          disabled={submitting}
+        >
 
-          {register
-            ? 'Create account'
-            : 'Sign in'}
+          {submitting
+            ? (register ? 'Creating account...' : 'Signing in...')
+            : (register ? 'Create account' : 'Sign in')}
 
         </button>
 
 
         <a
-          onClick={() =>
-            setRegister(!register)
-          }
+          onClick={() => {
+            setRegister(!register);
+            setError('');
+          }}
         >
 
           {register
@@ -880,6 +896,9 @@ function Dashboard() {
   const [stats, setStats] =
     useState(null);
 
+  const [error, setError] =
+    useState('');
+
 
   useEffect(() => {
 
@@ -889,10 +908,20 @@ function Dashboard() {
       .then((r) => {
 
         setStats(r.data);
+        setError('');
 
       })
 
-      .catch(() => {});
+      .catch((err) => {
+
+        setError(
+          getErrorMessage(
+            err,
+            'Unable to load dashboard statistics'
+          )
+        );
+
+      });
 
   }, []);
 
@@ -955,6 +984,14 @@ function Dashboard() {
       title="Inspection overview"
       sub="A live summary of your road-condition intelligence."
     >
+
+      {error && (
+
+        <div className="empty">
+          {error}
+        </div>
+
+      )}
 
       <div className="cards">
 
@@ -2379,6 +2416,29 @@ function App() {
 
   const [result, setResult] =
     useState(null);
+
+
+  useEffect(() => {
+
+    const handleUnauthorized = () => {
+      setAuthed(false);
+      setPage('dashboard');
+      setResult(null);
+    };
+
+    window.addEventListener(
+      'roadvision:unauthorized',
+      handleUnauthorized
+    );
+
+    return () => {
+      window.removeEventListener(
+        'roadvision:unauthorized',
+        handleUnauthorized
+      );
+    };
+
+  }, []);
 
 
   const showResult = (data) => {
