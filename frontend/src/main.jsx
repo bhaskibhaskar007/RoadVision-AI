@@ -34,100 +34,8 @@ import {
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-import api from './services/api';
+import api, { getMediaUrl } from './services/api';
 import './style.css';
-
-
-/* =========================================================
-   API / SERVER URL HELPERS
-========================================================= */
-
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  'https://roadvision-api.up.railway.app/api';
-
-
-/*
-  Converts:
-
-  https://roadvision-api.up.railway.app/api
-  ->
-  https://roadvision-ai-api.up.railway.app
-*/
-
-const SERVER_URL =
-  API_URL.replace(/\/api\/?$/, '');
-
-
-/*
-  Convert backend result URLs into
-  complete browser-accessible URLs.
-
-  Handles:
-
-  /uploads/result.jpg
-  uploads/result.jpg
-  /uploads/result.jpg
-  uploads/result.jpg
-  http://localhost:8000/uploads/result.jpg
-  https://roadvision-ai-api.up.railway.app/uploads/result.jpg
-*/
-
-function getMediaUrl(url) {
-
-  if (!url) {
-    return null;
-  }
-
-  /*
-    Already an absolute URL.
-  */
-
-  if (
-    url.startsWith('http://') ||
-    url.startsWith('https://')
-  ) {
-
-    /*
-      If backend accidentally returned localhost
-      while the frontend is using Render, replace
-      localhost with the current configured server.
-    */
-
-    const localBackendPrefixes = [
-      'http://localhost:8000',
-      'http://127.0.0.1:8000',
-      'http://0.0.0.0:8000'
-    ];
-
-    const localPrefix =
-      localBackendPrefixes.find((prefix) =>
-        url.startsWith(prefix)
-      );
-
-    if (localPrefix) {
-      return SERVER_URL + url.slice(localPrefix.length);
-    }
-
-    return url;
-
-  }
-
-
-  /*
-    Relative URL.
-  */
-
-  if (url.startsWith('/')) {
-
-    return SERVER_URL + url;
-
-  }
-
-
-  return `${SERVER_URL}/${url}`;
-
-}
 
 
 /* =========================================================
@@ -1826,9 +1734,9 @@ function Result({ data }) {
           ) : (
 
             <p>
-              No detections were produced.
-              Install calibrated custom YOLO
-              weights for real road-damage inference.
+              {data.model_available === false
+                ? 'No detections were produced. Install calibrated custom YOLO weights for real road-damage inference.'
+                : 'No road damage detected in this inspection.'}
             </p>
 
           )}

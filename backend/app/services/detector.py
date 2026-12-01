@@ -29,6 +29,10 @@ class RoadDamageDetector:
         self.input_height = 416
         self.class_names = {}
 
+        if settings.demo_mode:
+            logger.info("DEMO_MODE enabled; running without model weights")
+            return
+
         try:
             configured_path = Path(settings.model_path)
 
@@ -337,31 +341,34 @@ class RoadDamageDetector:
         )
 
         # --------------------------------------------------------------
-        # Extract candidates
+        # Extract candidates (vectorized confidence filter)
         # --------------------------------------------------------------
+
+        if has_objectness:
+            objectness = output[:, 4].astype(np.float32)
+            class_scores = output[:, 5:5 + num_classes]
+            best_classes = np.argmax(class_scores, axis=1)
+            best_confidences = (
+                objectness
+                * class_scores[np.arange(num_predictions), best_classes].astype(
+                    np.float32
+                )
+            )
+        else:
+            class_scores = output[:, 4:4 + num_classes]
+            best_classes = np.argmax(class_scores, axis=1)
+            best_confidences = class_scores[
+                np.arange(num_predictions), best_classes
+            ].astype(np.float32)
+
+        keep_indices = np.where(best_confidences >= confidence_threshold)[0]
 
         candidates = []
 
-        for row in output:
-            cx, cy, width, height = row[:4]
-
-            if has_objectness:
-                objectness = float(row[4])
-                class_scores = row[5:5 + num_classes]
-
-                class_id = int(np.argmax(class_scores))
-                class_confidence = float(class_scores[class_id])
-
-                confidence = objectness * class_confidence
-
-            else:
-                class_scores = row[4:4 + num_classes]
-
-                class_id = int(np.argmax(class_scores))
-                confidence = float(class_scores[class_id])
-
-            if confidence < confidence_threshold:
-                continue
+        for idx in keep_indices:
+            cx, cy, width, height = output[idx, :4]
+            class_id = int(best_classes[idx])
+            confidence = float(best_confidences[idx])
 
             # YOLO xywh -> padded image xyxy
             x1 = cx - width / 2

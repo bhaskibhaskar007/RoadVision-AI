@@ -39,6 +39,7 @@ detector = RoadDamageDetector()
 
 IMAGE_TYPES = {
     "image/jpeg",
+    "image/jpg",
     "image/png",
     "image/webp",
 }
@@ -844,18 +845,34 @@ def report(
             detail="Inspection not found",
         )
 
-    if not inspection.report_path:
+    report_file = (
+        Path(inspection.report_path)
+        if inspection.report_path
+        else None
+    )
+
+    if not report_file or not report_file.exists():
 
         path = (
             settings.reports_dir /
             f"inspection-{inspection.id}.pdf"
         )
 
+        result_image = None
+        if inspection.result_path:
+            candidate = Path(inspection.result_path)
+            if candidate.exists():
+                result_image = str(candidate)
+            else:
+                fallback_result = settings.results_dir / candidate.name
+                if fallback_result.exists():
+                    result_image = str(fallback_result)
+
         generate_report(
             path,
             inspection,
             inspection.detections,
-            inspection.result_path,
+            result_image,
         )
 
         inspection.report_path = str(path)
