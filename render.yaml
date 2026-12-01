@@ -28,7 +28,7 @@ services:
       - key: CORS_ORIGINS
         value: https://roadvision-ai-beta.vercel.app
       - key: CORS_ORIGIN_REGEX
-        value: https://.*\.vercel\.app
+        value: 'https://.*\.vercel\.app'
 
 databases:
   - name: roadvision-db
